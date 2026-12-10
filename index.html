@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1420">
+<meta name="robots" content="noindex">
+<title>Talk test</title>
+<style>
+  :root { --bg:#0f1420; --card:#1a2233; --text:#f2f4f8; --dim:#9aa4b8; --accent:#3ddc84; --warn:#ffcc00; --stop:#ff5a5a; --blue:#4db3ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-text-size-adjust:100%; }
+  body { padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom)); }
+  h1 { font-size:24px; margin:4px 0 12px; }
+  h2 { font-size:18px; margin:18px 0 8px; color:var(--dim); font-weight:600; }
+  p, li { font-size:17px; line-height:1.45; }
+  .card { background:var(--card); border-radius:16px; padding:16px; margin:12px 0; }
+  button { font:inherit; border:0; border-radius:14px; padding:18px; width:100%; font-size:20px; font-weight:700; margin:8px 0; color:#0b0f17; background:var(--accent); }
+  button.secondary { background:#2c3750; color:var(--text); }
+  button.stop { background:var(--stop); color:#fff; }
+  button:disabled { opacity:.45; }
+  .row { display:flex; gap:10px; }
+  .row button { flex:1; }
+  .hidden { display:none !important; }
+  .big-clock { font-size:64px; font-weight:800; font-variant-numeric:tabular-nums; text-align:center; margin:6px 0 0; }
+  .now { font-size:28px; font-weight:800; text-align:center; margin:6px 0; }
+  .next { font-size:18px; color:var(--dim); text-align:center; }
+  .reading { border:3px solid var(--warn); }
+  .say { font-size:30px; font-weight:800; color:var(--warn); text-align:center; margin:4px 0 10px; }
+  .paragraph { font-size:27px; line-height:1.35; font-weight:600; }
+  .meter { height:12px; background:#2c3750; border-radius:6px; overflow:hidden; margin-top:8px; }
+  .meter > div { height:100%; width:0; background:var(--accent); transition:width .1s; }
+  .mic { font-size:15px; color:var(--dim); }
+  .answers button { font-size:22px; padding:22px 8px; }
+  .ans-easy { background:var(--accent); } .ans-notsure { background:var(--warn); } .ans-no { background:var(--stop); color:#fff; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:8px; background:#2c3750; font-size:14px; color:var(--dim); }
+  select { font:inherit; font-size:17px; width:100%; padding:12px; border-radius:12px; background:#2c3750; color:var(--text); border:0; }
+  label.toggle { display:flex; gap:10px; align-items:center; font-size:17px; margin:8px 0; }
+  label.toggle input { width:22px; height:22px; }
+  .small { font-size:14px; color:var(--dim); }
+  .log { font-size:13px; color:var(--dim); white-space:pre-wrap; max-height:140px; overflow:auto; }
+</style>
+</head>
+<body>
+
+<!-- 1. SET-UP -->
+<section id="setup">
+  <h1>Zone 2 talk test</h1>
+  <div class="card">
+    <p><b>Before you start</b></p>
+    <ul>
+      <li>Shokz on and connected. No music.</li>
+      <li>Pocket clipped high and recording.</li>
+      <li>Morpheus session started (it can sit in the background).</li>
+      <li>Paragraph on paper is optional: it's on screen when you need it.</li>
+      <li><b>Keep this page on screen.</b> If you switch app, the recording stops.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <p><b>1. Check the microphone</b></p>
+    <button id="btnMic" class="secondary">Check microphone</button>
+    <div id="micBox" class="hidden">
+      <p class="mic">Recording through: <b id="micName">?</b></p>
+      <select id="micSelect"></select>
+      <div class="meter"><div id="meter1"></div></div>
+      <p class="small">Say a few words: the green bar should move. If it says iPhone Microphone, pick the Shokz above.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <p><b>2. Choose</b></p>
+    <label class="toggle"><input type="checkbox" id="practice"> Practice run (about 2 minutes, to try it at home)</label>
+    <button id="btnStart" disabled>Start</button>
+    <p class="small">Nothing leaves your phone. This page has no server. Your recording is only kept when you tap Save at the end.</p>
+  </div>
+</section>
+
+<!-- 2. RUNNING -->
+<section id="run" class="hidden">
+  <div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <span class="tag" id="modeTag">Session</span>
+      <span class="tag" id="recTag">● recording</span>
+    </div>
+    <div class="big-clock" id="clock">0:00</div>
+    <div class="now" id="now">Rest reading</div>
+    <div class="next" id="next"></div>
+    <div class="meter"><div id="meter2"></div></div>
+  </div>
+
+  <div class="card reading" id="readCard">
+    <div class="say" id="say">Say: "Rest"</div>
+    <div class="paragraph">When the sunlight strikes raindrops in the air, they act as a prism and form a rainbow. The rainbow is a division of white light into many beautiful colors. These take the shape of a long round arch, with its path high above, and its two ends apparently beyond the horizon.</div>
+    <p class="small" style="margin-top:12px">Then say <b>easy</b>, <b>not sure</b> or <b>no</b>, and your heart rate if you can see it.</p>
+  </div>
+
+  <div class="card" id="answerCard">
+    <p style="margin:0 0 6px"><b>How did that feel?</b> <span class="small">(tap as well as saying it)</span></p>
+    <div class="row answers">
+      <button class="ans-easy" data-a="easy">Easy</button>
+      <button class="ans-notsure" data-a="not sure">Not sure</button>
+      <button class="ans-no" data-a="no">No</button>
+    </div>
+  </div>
+
+  <button id="btnBelt" class="hidden">Done: start the treadmill</button>
+  <button id="btnEnd" class="secondary">End the test</button>
+  <p class="small" id="endHint"></p>
+</section>
+
+<!-- 3. FINISHED -->
+<section id="done" class="hidden">
+  <h1>Test done</h1>
+  <div class="card">
+    <p id="doneMsg">Stop climbing. Start your 4x4 whenever you're ready.</p>
+    <p class="small" id="summary"></p>
+  </div>
+  <button id="btnSave">Save recording</button>
+  <p class="small">Choose <b>Save to Files</b>, then <b>iCloud Drive › Downloads</b>. It saves two files: the sound and a small log of when each prompt happened.</p>
+  <div id="fallback" class="card hidden">
+    <p class="small">Sharing isn't available here. Tap each link to download:</p>
+    <p><a id="dlAudio" style="color:var(--blue)">Recording</a></p>
+    <p><a id="dlLog" style="color:var(--blue)">Log</a></p>
+  </div>
+  <div class="card"><div class="log" id="logView"></div></div>
+</section>
+
+<script>
+"use strict";
+// ---------- the plan (times in seconds from the moment you start the treadmill) ----------
+const SESSION = buildSession();
+const PRACTICE = [
+  { at: 0,   kind: "change", text: "Walk slowly, any incline", speak: "Practice. Walk slowly." },
+  { at: 20,  kind: "read", label: "Step one" },
+  { at: 60,  kind: "change", text: "A little faster", speak: "A little faster." },
+  { at: 75,  kind: "read", label: "Step two" },
+  { at: 115, kind: "finish" },
+];
+
+function buildSession() {
+  const steps = [
+    { at: 0,    text: "Walk 5.5 km/h · incline 1%", speak: "Start the belt. Walk five and a half kilometres an hour, incline one percent." },
+    { at: 180,  text: "Incline 4%", speak: "Incline to four percent." },
+    { at: 360,  text: "Incline 7%", speak: "Incline to seven percent." },
+    { at: 540,  text: "Incline 10%", speak: "Incline to ten percent." },
+    { at: 720,  text: "Incline 13%", speak: "Incline to thirteen percent. Two minute steps from here." },
+    { at: 840,  text: "Incline 14%", speak: "Incline to fourteen percent." },
+    { at: 960,  text: "Incline 15%", speak: "Incline to fifteen percent." },
+    { at: 1080, text: "15% · speed 6.0 km/h", speak: "Speed to six kilometres an hour." },
+    { at: 1200, text: "15% · speed 6.5 km/h", speak: "Speed to six and a half." },
+    { at: 1320, text: "15% · speed 7.0 km/h", speak: "Speed to seven." },
+    { at: 1440, text: "15% · speed 7.5 km/h", speak: "Speed to seven and a half." },
+    { at: 1560, text: "15% · speed 8.0 km/h", speak: "Speed to eight." },
+    { at: 1680, text: "15% · speed 8.5 km/h", speak: "Speed to eight and a half." },
+  ];
+  const words = ["one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen"];
+  const plan = [];
+  steps.forEach((s, i) => {
+    plan.push({ at: s.at, kind: "change", text: s.text, speak: s.speak });
+    const readAt = i < 4 ? s.at + 135 : s.at + 90;   // 3-minute steps read at 2:15, 2-minute steps at 1:30
+    plan.push({ at: readAt, kind: "read", label: "Step " + words[i] });
+  });
+  plan.push({ at: 1800, kind: "finish" });
+  return plan;
+}
+
+// ---------- state ----------
+const $ = id => document.getElementById(id);
+let stream = null, recorder = null, chunks = [], mimeType = "";
+let recStartMs = 0, beltStartMs = 0, plan = null, nextIdx = 0, timer = null;
+let wakeLock = null, audioCtx = null, analyser = null, meterEl = null;
+let answers = [], currentLabel = "Rest", finished = false;
+const events = [];
+const log = (type, detail) => {
+  const t = recStartMs ? (performance.now() - recStartMs) / 1000 : 0;
+  const e = { t: Math.round(t * 100) / 100, wall: new Date().toISOString(), type, ...detail };
+  events.push(e);
+  $("logView").textContent = events.map(x => `${x.t.toFixed(1)}s ${x.type} ${x.label || x.text || x.answer || x.detail || ""}`).join("\n");
+};
+
+// ---------- voice ----------
+let voice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices();
+  voice = vs.find(v => /en-GB/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null;
+}
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function say(text) {
+  try {
+    if (!("speechSynthesis" in window)) return;
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) u.voice = voice;
+    u.rate = 1.0; u.volume = 1.0;
+    speechSynthesis.speak(u);
+  } catch (e) { log("voice-error", { detail: String(e) }); }
+}
+function chime() {
+  try {
+    if (!audioCtx) return;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.0001;
+    o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime;
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    o.start(t); o.stop(t + 0.4);
+  } catch (e) {}
+}
+
+// ---------- microphone ----------
+async function openMic(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  stream = await navigator.mediaDevices.getUserMedia({ audio });
+  const track = stream.getAudioTracks()[0];
+  $("micName").textContent = track.label || "unknown";
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") await audioCtx.resume();
+  const src = audioCtx.createMediaStreamSource(stream);
+  analyser = audioCtx.createAnalyser(); analyser.fftSize = 1024;
+  src.connect(analyser);
+  return track;
+}
+async function listMics(selectedLabel) {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput");
+  const sel = $("micSelect"); sel.innerHTML = "";
+  devs.forEach(d => {
+    const o = document.createElement("option");
+    o.value = d.deviceId; o.textContent = d.label || "Microphone";
+    if (d.label === selectedLabel) o.selected = true;
+    sel.appendChild(o);
+  });
+  return devs;
+}
+function runMeter() {
+  if (!analyser) return;
+  const buf = new Float32Array(analyser.fftSize);
+  const tick = () => {
+    if (!analyser) return;
+    analyser.getFloatTimeDomainData(buf);
+    let s = 0; for (const v of buf) s += v * v;
+    const db = 10 * Math.log10(s / buf.length + 1e-10);
+    const pct = Math.max(0, Math.min(100, (db + 70) * 2));
+    for (const id of ["meter1", "meter2"]) { const el = $(id); if (el) el.style.width = pct + "%"; }
+    requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+$("btnMic").onclick = async () => {
+  try {
+    const track = await openMic();
+    const devs = await listMics(track.label);
+    const shokz = devs.find(d => /shokz|openrun|aftershokz|bluetooth|opencomm|openfit/i.test(d.label));
+    if (shokz && shokz.label !== track.label) { const t2 = await openMic(shokz.deviceId); await listMics(t2.label); }
+    $("micBox").classList.remove("hidden");
+    $("btnStart").disabled = false;
+    $("btnMic").textContent = "Microphone ready";
+    runMeter();
+    say("Microphone check.");
+  } catch (e) {
+    alertBox("The microphone didn't open: " + e.message + ". Allow microphone access for this page and try again.");
+  }
+};
+$("micSelect").onchange = async e => { const t = await openMic(e.target.value); await listMics(t.label); runMeter(); };
+
+function alertBox(msg) {
+  const p = document.createElement("p"); p.style.color = "var(--stop)"; p.textContent = msg;
+  $("setup").prepend(p);
+}
+
+// ---------- screen awake ----------
+async function keepAwake() {
+  try { if ("wakeLock" in navigator) { wakeLock = await navigator.wakeLock.request("screen"); } } catch (e) { log("wakelock-failed", { detail: String(e) }); }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!recStartMs || finished) return;
+  log(document.hidden ? "page-hidden" : "page-visible", {});
+  if (!document.hidden) keepAwake();
+});
+
+// ---------- running the test ----------
+$("btnStart").onclick = async () => {
+  const practice = $("practice").checked;
+  plan = practice ? PRACTICE : SESSION;
+  $("modeTag").textContent = practice ? "Practice" : "Session 2";
+  mimeType = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onerror = e => log("recorder-error", { detail: String(e.error || e) });
+  recorder.start(1000);
+  recStartMs = performance.now();
+  const track = stream.getAudioTracks()[0];
+  log("recording-started", { detail: JSON.stringify({ mic: track.label, settings: track.getSettings ? track.getSettings() : {}, mimeType: recorder.mimeType, practice, ua: navigator.userAgent }) });
+  await keepAwake();
+  $("setup").classList.add("hidden"); $("run").classList.remove("hidden");
+  meterEl = $("meter2");
+  startRest();
+};
+
+function showReading(label) {
+  currentLabel = label;
+  $("say").textContent = `Say: "${label}"`;
+  $("readCard").classList.remove("hidden");
+  $("answerCard").classList.remove("hidden");
+}
+function hideReading() { $("readCard").classList.add("hidden"); }
+
+function startRest() {
+  $("now").textContent = "Rest reading";
+  $("next").textContent = "Standing still on the belt";
+  showReading("Rest");
+  $("btnBelt").classList.remove("hidden");
+  chime(); say("Stand still. Say rest, then read the paragraph.");
+  log("read-prompt", { label: "Rest" });
+  timer = setInterval(() => { $("clock").textContent = fmt((performance.now() - recStartMs) / 1000); }, 250);
+}
+
+$("btnBelt").onclick = () => {
+  if (!recorder || !plan) return;
+  $("btnBelt").classList.add("hidden");
+  clearInterval(timer);
+  beltStartMs = performance.now();
+  log("belt-start", {});
+  hideReading();
+  nextIdx = 0;
+  timer = setInterval(tick, 200);
+  tick();
+};
+
+function tick() {
+  const t = (performance.now() - beltStartMs) / 1000;
+  $("clock").textContent = fmt(t);
+  while (nextIdx < plan.length && plan[nextIdx].at <= t) { fire(plan[nextIdx]); nextIdx++; }
+  const nxt = plan.slice(nextIdx).find(p => p.kind !== "finish");
+  $("next").textContent = nxt ? (nxt.kind === "read" ? `Read at ${fmt(nxt.at)}` : `Next: ${nxt.text} at ${fmt(nxt.at)}`) : "";
+  if (lastReadAt && t - lastReadAt > 45) { hideReading(); lastReadAt = 0; }
+}
+let lastReadAt = 0;
+function fire(p) {
+  if (p.kind === "change") {
+    $("now").textContent = p.text; chime(); say(p.speak); log("change", { text: p.text });
+  } else if (p.kind === "read") {
+    showReading(p.label); lastReadAt = p.at; chime(); say(p.label + ". Read now."); log("read-prompt", { label: p.label });
+  } else if (p.kind === "finish") {
+    finish("The plan ran out. Well done.");
+  }
+}
+
+document.querySelectorAll(".answers button").forEach(b => b.onclick = () => {
+  const a = b.dataset.a;
+  answers.push({ label: currentLabel, answer: a });
+  log("answer-tapped", { label: currentLabel, answer: a });
+  b.textContent = "✓ " + b.textContent.replace(/^✓ /, "");
+  setTimeout(() => { b.textContent = b.textContent.replace(/^✓ /, ""); }, 1500);
+  const last2 = answers.slice(-2).map(x => x.answer);
+  if (a === "no" || (last2.length === 2 && last2.every(x => x === "not sure") && answers.slice(-2)[0].label !== answers.slice(-2)[1].label)) {
+    finish("That's the test done: stop climbing. Start your 4x4 whenever you're ready.");
+  }
+});
+
+let endArmed = false;
+$("btnEnd").onclick = () => {
+  if (!endArmed) { endArmed = true; $("btnEnd").textContent = "Tap again to end"; $("btnEnd").classList.add("stop"); setTimeout(() => { endArmed = false; $("btnEnd").textContent = "End the test"; $("btnEnd").classList.remove("stop"); }, 3000); return; }
+  finish("Test ended.");
+};
+
+function finish(msg) {
+  if (finished) return;
+  finished = true;
+  clearInterval(timer);
+  log("finish", { detail: msg });
+  say(msg.replace("4x4", "four by four"));
+  $("doneMsg").textContent = msg;
+  const dur = (performance.now() - recStartMs) / 1000;
+  $("summary").textContent = `Recorded ${fmt(dur)} · ${events.filter(e => e.type === "read-prompt").length} readings prompted · answers tapped: ${answers.map(a => a.label + " " + a.answer).join(", ") || "none"}`;
+  if (recorder && recorder.state !== "inactive") { recorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); }; recorder.stop(); }
+  if (wakeLock) { wakeLock.release().catch(() => {}); }
+  $("run").classList.add("hidden"); $("done").classList.remove("hidden");
+}
+
+function files() {
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+  const ext = (recorder && recorder.mimeType || "").includes("mp4") ? "m4a" : "webm";
+  const audio = new File(chunks, `talk-test-page-${stamp}.${ext}`, { type: (recorder && recorder.mimeType) || "audio/mp4" });
+  const logFile = new File([JSON.stringify({ events, answers }, null, 2)], `talk-test-page-${stamp}-log.json`, { type: "application/json" });
+  return [audio, logFile];
+}
+$("btnSave").onclick = async () => {
+  const fs = files();
+  try {
+    if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: "Talk test" }); log("shared", {}); return; }
+  } catch (e) { if (e.name === "AbortError") return; log("share-failed", { detail: String(e) }); }
+  $("fallback").classList.remove("hidden");
+  $("dlAudio").href = URL.createObjectURL(fs[0]); $("dlAudio").download = fs[0].name; $("dlAudio").textContent = fs[0].name + ` (${Math.round(fs[0].size / 1024)} KB)`;
+  $("dlLog").href = URL.createObjectURL(fs[1]); $("dlLog").download = fs[1].name; $("dlLog").textContent = fs[1].name;
+};
+
+window.addEventListener("beforeunload", e => { if (recStartMs && !finished) { e.preventDefault(); e.returnValue = ""; } });
+
+function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
+// Test hook (used only by Claude's automated check): ?selftest
+window.__talktest = { events, answers, files, get chunks() { return chunks.length; }, get finished() { return finished; } };
+</script>
+</body>
+</html>
