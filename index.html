@@ -35,6 +35,10 @@
   .answers button { font-size:22px; padding:22px 8px; }
   .answers button.picked { outline:5px solid #fff; outline-offset:-5px; }
   .ans-easy { background:var(--accent); } .ans-notsure { background:var(--warn); } .ans-no { background:var(--stop); color:#fff; }
+  @keyframes flash { from { filter:brightness(1.8); transform:scale(.97);} to { filter:none; transform:none; } }
+  .flash { animation: flash .35s ease-out; }
+  .heard { font-size:18px; font-weight:800; text-align:center; margin-top:8px; }
+  .heard.ok { color:var(--accent); } .heard.bad { color:var(--stop); }
   .saved { font-size:20px; font-weight:800; text-align:center; color:var(--accent); min-height:28px; }
   .tag { display:inline-block; padding:2px 8px; border-radius:8px; background:#2c3750; font-size:14px; color:var(--dim); }
   select { font:inherit; font-size:17px; width:100%; padding:12px; border-radius:12px; background:#2c3750; color:var(--text); border:0; }
@@ -67,7 +71,12 @@
       <p class="mic">Recording through: <b id="micName">?</b></p>
       <select id="micSelect"></select>
       <div class="meter"><div id="meter1"></div></div>
-      <p class="small">Say a few words: the green bar should move. If it says iPhone Microphone, pick the Shokz above.</p>
+      <p class="small">Say a few words: the green bar should move.</p>
+      <p id="headsetWarn" class="hidden" style="color:var(--warn);font-weight:700">This is the iPhone's own microphone, not your headset. Connect the Shokz (Settings › Bluetooth), then tap Check microphone again. Without a headset you won't hear the prompts.</p>
+      <button id="btnVoice" class="secondary">Test the voice</button>
+      <div id="voiceAsk" class="hidden"><p style="margin:4px 0"><b>Did you hear "Can you hear me?" in your Shokz?</b></p>
+        <div class="row"><button id="voiceYes">Yes</button><button id="voiceNo" class="secondary">No</button></div></div>
+      <p id="voiceTip" class="small hidden" style="color:var(--warn)">Turn the volume up with the side buttons while it speaks, check the Shokz are connected, and try again. If it's still silent, carry on: the screen shows every step too.</p>
     </div>
   </div>
 
@@ -76,7 +85,7 @@
     <label class="toggle"><input type="checkbox" id="practice"> Practice run (about 2 minutes, to try it at home)</label>
     <button id="btnStart" disabled>Start</button>
     <p class="small">Nothing leaves your phone. This page has no server. Your recording is only kept when you tap Save at the end.</p>
-    <p class="small">Version 2 · 14 Dec 2026</p>
+    <p class="small">Version 3 · 14 Dec 2026 · works best in Safari</p>
   </div>
 </section>
 
@@ -92,6 +101,8 @@
     <div class="next" id="next"></div>
     <div class="meter"><div id="meter2"></div></div>
     <div class="status" id="status">Microphone OK</div>
+    <button id="btnBelt" class="hidden">Start the treadmill clock now</button>
+    <div class="next hidden" id="countdown"></div>
   </div>
 
   <div class="card endcard hidden" id="endCard">
@@ -114,9 +125,9 @@
       <button class="ans-no" data-a="no">No</button>
     </div>
     <div class="saved" id="saved"></div>
+    <div class="heard" id="heard"></div>
   </div>
 
-  <button id="btnBelt" class="hidden">Done: start the treadmill</button>
   <button id="btnEnd" class="secondary">End the test</button>
 </section>
 
@@ -139,7 +150,7 @@
 
 <script>
 "use strict";
-const VERSION = "2";
+const VERSION = "3";
 // ---------- the plans (seconds from the moment you start the treadmill) ----------
 const PRACTICE = [
   { at: 0,   kind: "change", text: "Walk slowly, any incline", speak: "Practice. Walk slowly." },
@@ -175,6 +186,7 @@ let ctx = null, stream = null, source = null, analyser = null, capture = null, s
 let recording = false, pcmChunks = [], pcmSamples = 0, resamplePos = 0, lastLoudAt = 0, zeroRunSamples = 0;
 let plan = null, nextIdx = 0, timer = null, beltAt = null, finished = false, reconnecting = false;
 let currentLabel = "Rest", readingLabels = ["Rest"], lastReadAt = null, wakeLock = null;
+let levels = [], deadSince = null, deadLogged = false, pendingChecks = [], countdownEnd = null, voiceHeard = null, startedAt = null;
 const answers = {};              // label -> final answer
 const events = [];
 
@@ -253,9 +265,13 @@ function onSamples(f32) {
   resamplePos = pos - f32.length;
   const chunk = Int16Array.from(out);
   pcmChunks.push(chunk); pcmSamples += chunk.length;
-  // a dead microphone delivers exact zeros: notice it within ~3 seconds
-  if (peak === 0) { zeroRunSamples += chunk.length; } else { zeroRunSamples = 0; }
-  if (zeroRunSamples > 3 * OUT_RATE && !reconnecting && !finished) { zeroRunSamples = 0; log("mic-silent"); reconnectMic("no sound from the microphone"); }
+  // loudness of this block, kept for the "did it hear your reading?" check
+  let ss = 0; for (let i = 0; i < f32.length; i++) ss += f32[i] * f32[i];
+  const db = 10 * Math.log10(ss / f32.length + 1e-12);
+  levels.push({ t: recT(), db });
+  // complete silence for 4+ seconds is logged (it can be the phone muting quiet moments, or a fault)
+  if (db < -95) { if (deadSince === null) deadSince = recT(); if (!deadLogged && recT() - deadSince > 4) { deadLogged = true; log("mic-dead-stretch", { detail: "from " + deadSince.toFixed(1) + " s" }); } }
+  else { if (deadLogged) log("mic-sound-back"); deadSince = null; deadLogged = false; }
 }
 
 async function openMic(id) {
@@ -323,14 +339,20 @@ $("btnMic").onclick = async () => {
     const devs = await listMics(track.label);
     const shokz = devs.find(d => /shokz|openrun|opencomm|openfit|bluetooth/i.test(d.label));
     if (shokz && shokz.label !== track.label) { const t2 = await openMic(shokz.deviceId); await listMics(t2.label); }
-    $("micBox").classList.remove("hidden"); $("btnStart").disabled = false; $("btnMic").textContent = "Microphone ready";
-    runMeter(); say("Microphone check.");
+    $("micBox").classList.remove("hidden"); $("btnStart").disabled = false; $("btnMic").textContent = "Check again";
+    const label = stream.getAudioTracks()[0].label || "";
+    $("headsetWarn").classList.toggle("hidden", /shokz|openrun|opencomm|openfit|bluetooth|airpods|headset|buds/i.test(label));
+    if (!meterRunning) { meterRunning = true; runMeter(); }
   } catch (e) {
     const p = document.createElement("p"); p.style.color = "var(--stop)";
     p.textContent = "The microphone didn't open: " + e.message + ". Allow microphone access for this page and try again.";
     $("setup").prepend(p);
   }
 };
+let meterRunning = false;
+$("btnVoice").onclick = async () => { await ensureContext(); chime(); say("Can you hear me?"); $("voiceAsk").classList.remove("hidden"); $("voiceTip").classList.add("hidden"); };
+$("voiceYes").onclick = () => { voiceHeard = true; $("voiceAsk").classList.add("hidden"); $("btnVoice").textContent = "Voice works ✓"; };
+$("voiceNo").onclick = () => { voiceHeard = false; $("voiceAsk").classList.add("hidden"); $("voiceTip").classList.remove("hidden"); };
 $("micSelect").onchange = async e => { const t = await openMic(e.target.value); await listMics(t.label); };
 
 // ---------- screen awake ----------
@@ -349,14 +371,16 @@ $("btnStart").onclick = async () => {
   $("modeTag").textContent = practice ? "Practice" : "Session 2";
   recording = true;
   const track = stream.getAudioTracks()[0];
-  log("recording-started", { detail: JSON.stringify({ version: VERSION, mic: track.label, settings: track.getSettings ? track.getSettings() : {}, contextRate: ctx.sampleRate, worklet: !!ctx.audioWorklet, practice, ua: navigator.userAgent }) });
+  log("recording-started", { detail: JSON.stringify({ version: VERSION, mic: track.label, settings: track.getSettings ? track.getSettings() : {}, contextRate: ctx.sampleRate, worklet: !!ctx.audioWorklet, practice, voiceHeard, ua: navigator.userAgent }) });
+  startedAt = recT();
   await keepAwake();
   $("setup").classList.add("hidden"); $("run").classList.remove("hidden");
   setStatus("Recording through " + (track.label || "the microphone"), false);
   openReading("Rest");
   $("now").textContent = "Rest reading"; $("next").textContent = "Standing still on the belt";
   $("btnBelt").classList.remove("hidden");
-  chime(); say("Stand still. Say rest, then read the paragraph.");
+  chime(); say("Stand still. Say rest, then read the paragraph. Then tap how it felt.");
+  pendingChecks.push({ label: "Rest", from: 0, at: 35 });
   timer = setInterval(tick, 200);
 };
 
@@ -367,21 +391,40 @@ function openReading(label) {
   $("ansLabel").textContent = label;
   $("readCard").classList.remove("hidden");
   document.querySelectorAll(".answers button").forEach(b => { b.disabled = false; b.classList.remove("picked"); });
-  $("saved").textContent = "";
+  $("saved").textContent = ""; $("heard").textContent = ""; $("heard").className = "heard";
   log("read-prompt", { label });
 }
 
-$("btnBelt").onclick = () => {
-  if (!recording) return;
-  $("btnBelt").classList.add("hidden");
-  beltAt = recT(); nextIdx = 0;
+function startCountdown(why) {
+  if (beltAt !== null || countdownEnd !== null || finished) return;
+  countdownEnd = recT() + 8;
+  log("countdown", { detail: why });
+  say("Now press start on the treadmill and walk. The clock starts in a few seconds.");
+}
+function beltStart() {
+  if (!recording || beltAt !== null) return;
+  $("btnBelt").classList.add("hidden"); $("countdown").classList.add("hidden");
+  beltAt = recT(); nextIdx = 0; countdownEnd = null;
   $("readCard").classList.add("hidden");
   log("belt-start");
-};
+}
+$("btnBelt").onclick = beltStart;
 
 function tick() {
-  if (beltAt === null || finished) return;
-  const t = recT() - beltAt;
+  if (finished) return;
+  const now = recT();
+  while (pendingChecks.length && pendingChecks[0].at <= now) heardCheck(pendingChecks.shift());
+  if (beltAt === null) {
+    if (countdownEnd === null && now - startedAt > 60) startCountdown("no answer after 60 s");
+    if (countdownEnd !== null) {
+      const left = Math.ceil(countdownEnd - now);
+      $("countdown").classList.remove("hidden");
+      $("countdown").textContent = "Press start on the treadmill. Clock starts in " + Math.max(0, left) + "…";
+      if (now >= countdownEnd) beltStart();
+    }
+    return;
+  }
+  const t = now - beltAt;
   while (nextIdx < plan.length && plan[nextIdx].at <= t) { fire(plan[nextIdx]); nextIdx++; }
   const nxt = plan.slice(nextIdx).find(p => p.kind !== "finish");
   $("next").textContent = nxt ? (nxt.kind === "read" ? `Read at ${fmt(nxt.at)}` : `Next: ${nxt.text} at ${fmt(nxt.at)}`) : "";
@@ -389,7 +432,7 @@ function tick() {
 }
 function fire(p) {
   if (p.kind === "change") { $("now").textContent = p.text; chime(); say(p.speak); log("change", { text: p.text }); }
-  else if (p.kind === "read") { openReading(p.label); lastReadAt = p.at; chime(); say(p.label + ". Read now."); }
+  else if (p.kind === "read") { openReading(p.label); lastReadAt = p.at; chime(); say(p.label + ". Read now."); pendingChecks.push({ label: p.label, from: recT(), at: recT() + 35 }); }
   else if (p.kind === "finish") { finish("The plan ran out. Well done."); }
 }
 
@@ -400,11 +443,27 @@ document.querySelectorAll(".answers button").forEach(b => b.onclick = () => {
   const changed = answers[currentLabel] && answers[currentLabel] !== a;
   answers[currentLabel] = a;
   document.querySelectorAll(".answers button").forEach(x => x.classList.toggle("picked", x === b));
-  $("saved").textContent = `✓ Saved: ${currentLabel}: ${b.textContent}`;
+  $("saved").textContent = `✓ Saved: ${currentLabel}: ${b.textContent} (tap another to change)`;
+  b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash");
   if (navigator.vibrate) navigator.vibrate(40);
+  if (currentLabel === "Rest" && beltAt === null) startCountdown("rest answered");
   log(changed ? "answer-changed" : "answer-tapped", { label: currentLabel, answer: a });
   checkStopRule();
 });
+
+function heardCheck(c) {
+  const win = levels.filter(l => l.t >= c.from && l.t <= c.at);
+  const recent = levels.filter(l => l.t >= c.at - 90 && l.t <= c.at && l.db > -95).map(l => l.db).sort((a, b) => a - b);
+  const floor = recent.length ? recent[Math.floor(recent.length * 0.2)] : -80;
+  const block = win.length > 1 ? (win[win.length - 1].t - win[0].t) / (win.length - 1) : 0.1;
+  const speaking = win.filter(l => l.db > Math.max(floor + 15, -60)).length * block;
+  const ok = speaking >= 6;
+  log("heard-check", { label: c.label, detail: speaking.toFixed(1) + " s of speaking" });
+  if (c.label === currentLabel) {
+    $("heard").textContent = ok ? `✓ Heard your reading (about ${Math.round(speaking)} s of speaking)` : "⚠ Didn't hear your reading. Check the microphone.";
+    $("heard").className = "heard " + (ok ? "ok" : "bad");
+  }
+}
 
 function checkStopRule() {
   const seq = readingLabels.filter(l => answers[l]).map(l => answers[l]);
