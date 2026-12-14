@@ -8,17 +8,16 @@
 <title>Talk test</title>
 <style>
   :root { --bg:#0f1420; --card:#1a2233; --text:#f2f4f8; --dim:#9aa4b8; --accent:#3ddc84; --warn:#ffcc00; --stop:#ff5a5a; --blue:#4db3ff; }
-  * { box-sizing:border-box; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-text-size-adjust:100%; }
   body { padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom)); }
   h1 { font-size:24px; margin:4px 0 12px; }
-  h2 { font-size:18px; margin:18px 0 8px; color:var(--dim); font-weight:600; }
   p, li { font-size:17px; line-height:1.45; }
   .card { background:var(--card); border-radius:16px; padding:16px; margin:12px 0; }
-  button { font:inherit; border:0; border-radius:14px; padding:18px; width:100%; font-size:20px; font-weight:700; margin:8px 0; color:#0b0f17; background:var(--accent); }
+  button { font:inherit; border:0; border-radius:14px; padding:18px; width:100%; font-size:20px; font-weight:700; margin:8px 0; color:#0b0f17; background:var(--accent); touch-action:manipulation; }
   button.secondary { background:#2c3750; color:var(--text); }
   button.stop { background:var(--stop); color:#fff; }
-  button:disabled { opacity:.45; }
+  button:disabled { opacity:.35; }
   .row { display:flex; gap:10px; }
   .row button { flex:1; }
   .hidden { display:none !important; }
@@ -31,14 +30,19 @@
   .meter { height:12px; background:#2c3750; border-radius:6px; overflow:hidden; margin-top:8px; }
   .meter > div { height:100%; width:0; background:var(--accent); transition:width .1s; }
   .mic { font-size:15px; color:var(--dim); }
+  .status { font-size:15px; text-align:center; margin-top:8px; color:var(--accent); }
+  .status.bad { color:var(--stop); font-weight:800; font-size:18px; }
   .answers button { font-size:22px; padding:22px 8px; }
+  .answers button.picked { outline:5px solid #fff; outline-offset:-5px; }
   .ans-easy { background:var(--accent); } .ans-notsure { background:var(--warn); } .ans-no { background:var(--stop); color:#fff; }
+  .saved { font-size:20px; font-weight:800; text-align:center; color:var(--accent); min-height:28px; }
   .tag { display:inline-block; padding:2px 8px; border-radius:8px; background:#2c3750; font-size:14px; color:var(--dim); }
   select { font:inherit; font-size:17px; width:100%; padding:12px; border-radius:12px; background:#2c3750; color:var(--text); border:0; }
   label.toggle { display:flex; gap:10px; align-items:center; font-size:17px; margin:8px 0; }
   label.toggle input { width:22px; height:22px; }
   .small { font-size:14px; color:var(--dim); }
-  .log { font-size:13px; color:var(--dim); white-space:pre-wrap; max-height:140px; overflow:auto; }
+  .endcard { border:3px solid var(--stop); }
+  .log { font-size:13px; color:var(--dim); white-space:pre-wrap; max-height:160px; overflow:auto; }
 </style>
 </head>
 <body>
@@ -52,7 +56,6 @@
       <li>Shokz on and connected. No music.</li>
       <li>Pocket clipped high and recording.</li>
       <li>Morpheus session started (it can sit in the background).</li>
-      <li>Paragraph on paper is optional: it's on screen when you need it.</li>
       <li><b>Keep this page on screen.</b> If you switch app, the recording stops.</li>
     </ul>
   </div>
@@ -73,6 +76,7 @@
     <label class="toggle"><input type="checkbox" id="practice"> Practice run (about 2 minutes, to try it at home)</label>
     <button id="btnStart" disabled>Start</button>
     <p class="small">Nothing leaves your phone. This page has no server. Your recording is only kept when you tap Save at the end.</p>
+    <p class="small">Version 2 · 14 Dec 2026</p>
   </div>
 </section>
 
@@ -87,6 +91,13 @@
     <div class="now" id="now">Rest reading</div>
     <div class="next" id="next"></div>
     <div class="meter"><div id="meter2"></div></div>
+    <div class="status" id="status">Microphone OK</div>
+  </div>
+
+  <div class="card endcard hidden" id="endCard">
+    <p style="margin:0 0 6px"><b id="endMsg">That's the test done.</b></p>
+    <button id="btnEndNow" class="stop">End test and stop recording</button>
+    <button id="btnKeepGoing" class="secondary">Keep going</button>
   </div>
 
   <div class="card reading" id="readCard">
@@ -96,17 +107,17 @@
   </div>
 
   <div class="card" id="answerCard">
-    <p style="margin:0 0 6px"><b>How did that feel?</b> <span class="small">(tap as well as saying it)</span></p>
+    <p style="margin:0 0 6px"><b>How did <span id="ansLabel">that</span> feel?</b> <span class="small">(tap as well as saying it)</span></p>
     <div class="row answers">
       <button class="ans-easy" data-a="easy">Easy</button>
       <button class="ans-notsure" data-a="not sure">Not sure</button>
       <button class="ans-no" data-a="no">No</button>
     </div>
+    <div class="saved" id="saved"></div>
   </div>
 
   <button id="btnBelt" class="hidden">Done: start the treadmill</button>
   <button id="btnEnd" class="secondary">End the test</button>
-  <p class="small" id="endHint"></p>
 </section>
 
 <!-- 3. FINISHED -->
@@ -128,122 +139,179 @@
 
 <script>
 "use strict";
-// ---------- the plan (times in seconds from the moment you start the treadmill) ----------
-const SESSION = buildSession();
+const VERSION = "2";
+// ---------- the plans (seconds from the moment you start the treadmill) ----------
 const PRACTICE = [
   { at: 0,   kind: "change", text: "Walk slowly, any incline", speak: "Practice. Walk slowly." },
   { at: 20,  kind: "read", label: "Step one" },
   { at: 60,  kind: "change", text: "A little faster", speak: "A little faster." },
   { at: 75,  kind: "read", label: "Step two" },
-  { at: 115, kind: "finish" },
+  { at: 135, kind: "finish" },
 ];
-
-function buildSession() {
+const SESSION = (() => {
   const steps = [
-    { at: 0,    text: "Walk 5.5 km/h · incline 1%", speak: "Start the belt. Walk five and a half kilometres an hour, incline one percent." },
-    { at: 180,  text: "Incline 4%", speak: "Incline to four percent." },
-    { at: 360,  text: "Incline 7%", speak: "Incline to seven percent." },
-    { at: 540,  text: "Incline 10%", speak: "Incline to ten percent." },
-    { at: 720,  text: "Incline 13%", speak: "Incline to thirteen percent. Two minute steps from here." },
-    { at: 840,  text: "Incline 14%", speak: "Incline to fourteen percent." },
-    { at: 960,  text: "Incline 15%", speak: "Incline to fifteen percent." },
-    { at: 1080, text: "15% · speed 6.0 km/h", speak: "Speed to six kilometres an hour." },
-    { at: 1200, text: "15% · speed 6.5 km/h", speak: "Speed to six and a half." },
-    { at: 1320, text: "15% · speed 7.0 km/h", speak: "Speed to seven." },
-    { at: 1440, text: "15% · speed 7.5 km/h", speak: "Speed to seven and a half." },
-    { at: 1560, text: "15% · speed 8.0 km/h", speak: "Speed to eight." },
-    { at: 1680, text: "15% · speed 8.5 km/h", speak: "Speed to eight and a half." },
+    [0, "Walk 5.5 km/h · incline 1%", "Start the belt. Walk five and a half kilometres an hour, incline one percent."],
+    [180, "Incline 4%", "Incline to four percent."], [360, "Incline 7%", "Incline to seven percent."],
+    [540, "Incline 10%", "Incline to ten percent."], [720, "Incline 13%", "Incline to thirteen percent. Two minute steps from here."],
+    [840, "Incline 14%", "Incline to fourteen percent."], [960, "Incline 15%", "Incline to fifteen percent."],
+    [1080, "15% · speed 6.0 km/h", "Speed to six kilometres an hour."], [1200, "15% · speed 6.5 km/h", "Speed to six and a half."],
+    [1320, "15% · speed 7.0 km/h", "Speed to seven."], [1440, "15% · speed 7.5 km/h", "Speed to seven and a half."],
+    [1560, "15% · speed 8.0 km/h", "Speed to eight."], [1680, "15% · speed 8.5 km/h", "Speed to eight and a half."],
   ];
   const words = ["one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen"];
   const plan = [];
-  steps.forEach((s, i) => {
-    plan.push({ at: s.at, kind: "change", text: s.text, speak: s.speak });
-    const readAt = i < 4 ? s.at + 135 : s.at + 90;   // 3-minute steps read at 2:15, 2-minute steps at 1:30
-    plan.push({ at: readAt, kind: "read", label: "Step " + words[i] });
+  steps.forEach(([at, text, speak], i) => {
+    plan.push({ at, kind: "change", text, speak });
+    plan.push({ at: i < 4 ? at + 135 : at + 90, kind: "read", label: "Step " + words[i] });
   });
   plan.push({ at: 1800, kind: "finish" });
   return plan;
-}
+})();
 
 // ---------- state ----------
 const $ = id => document.getElementById(id);
-let stream = null, recorder = null, chunks = [], mimeType = "";
-let recStartMs = 0, beltStartMs = 0, plan = null, nextIdx = 0, timer = null;
-let wakeLock = null, audioCtx = null, analyser = null, meterEl = null;
-let answers = [], currentLabel = "Rest", finished = false;
+const OUT_RATE = 16000;
+let ctx = null, stream = null, source = null, analyser = null, capture = null, sink = null, deviceId = null;
+let recording = false, pcmChunks = [], pcmSamples = 0, resamplePos = 0, lastLoudAt = 0, zeroRunSamples = 0;
+let plan = null, nextIdx = 0, timer = null, beltAt = null, finished = false, reconnecting = false;
+let currentLabel = "Rest", readingLabels = ["Rest"], lastReadAt = null, wakeLock = null;
+const answers = {};              // label -> final answer
 const events = [];
-const log = (type, detail) => {
-  const t = recStartMs ? (performance.now() - recStartMs) / 1000 : 0;
-  const e = { t: Math.round(t * 100) / 100, wall: new Date().toISOString(), type, ...detail };
+
+const recT = () => pcmSamples / OUT_RATE;      // seconds of sound recorded so far = the log's clock
+function log(type, extra = {}) {
+  const e = { t: Math.round(recT() * 100) / 100, wall: new Date().toISOString(), type, ...extra };
   events.push(e);
   $("logView").textContent = events.map(x => `${x.t.toFixed(1)}s ${x.type} ${x.label || x.text || x.answer || x.detail || ""}`).join("\n");
-};
-
-// ---------- voice ----------
-let voice = null;
-function pickVoice() {
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find(v => /en-GB/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null;
 }
+function setStatus(text, bad) { const s = $("status"); s.textContent = text; s.classList.toggle("bad", !!bad); }
+
+// ---------- voice + chime ----------
+let voice = null;
+function pickVoice() { const vs = speechSynthesis.getVoices(); voice = vs.find(v => /en-GB/i.test(v.lang)) || vs.find(v => /^en/i.test(v.lang)) || null; }
 if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function say(text) {
   try {
     if (!("speechSynthesis" in window)) return;
     const u = new SpeechSynthesisUtterance(text);
     if (voice) u.voice = voice;
-    u.rate = 1.0; u.volume = 1.0;
     speechSynthesis.speak(u);
   } catch (e) { log("voice-error", { detail: String(e) }); }
 }
 function chime() {
   try {
-    if (!audioCtx) return;
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = 880; g.gain.value = 0.0001;
-    o.connect(g); g.connect(audioCtx.destination);
-    const t = audioCtx.currentTime;
-    g.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    if (!ctx || ctx.state !== "running") return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.0001; o.connect(g); g.connect(ctx.destination);
+    const t = ctx.currentTime;
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
     o.start(t); o.stop(t + 0.4);
   } catch (e) {}
 }
 
-// ---------- microphone ----------
-async function openMic(deviceId) {
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 };
-  if (deviceId) audio.deviceId = { exact: deviceId };
+// ---------- audio: one AudioContext; the microphone feeds a capture node that writes 16 kHz sound ourselves ----------
+const WORKLET = `class Cap extends AudioWorkletProcessor {
+  constructor(){ super(); this.buf = new Float32Array(4096); this.n = 0; }
+  process(inputs){ const ch = inputs[0] && inputs[0][0]; const len = 128;
+    for (let i = 0; i < len; i++) { this.buf[this.n++] = ch ? ch[i] : 0; if (this.n === 4096) { this.port.postMessage(this.buf); this.buf = new Float32Array(4096); this.n = 0; } }
+    return true; } }
+registerProcessor('cap', Cap);`;
+
+async function ensureContext() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.onstatechange = () => { log("audio-state", { detail: ctx.state }); if (ctx.state !== "running" && recording) setStatus("Sound paused: tap the screen to carry on recording", true); };
+    sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+    analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+    if (ctx.audioWorklet) {
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+      capture = new AudioWorkletNode(ctx, "cap");
+      capture.port.onmessage = e => onSamples(e.data);
+    } else {
+      capture = ctx.createScriptProcessor(4096, 1, 1);
+      capture.onaudioprocess = e => onSamples(new Float32Array(e.inputBuffer.getChannelData(0)));
+    }
+    capture.connect(sink);
+  }
+  if (ctx.state !== "running") { try { await ctx.resume(); } catch (e) {} }
+}
+
+function onSamples(f32) {
+  // level meter data + silence watch use the raw block
+  let peak = 0; for (let i = 0; i < f32.length; i++) { const a = Math.abs(f32[i]); if (a > peak) peak = a; }
+  if (!recording) return;
+  // resample ctx.sampleRate -> 16 kHz (linear), append as 16-bit
+  const ratio = ctx.sampleRate / OUT_RATE;
+  const out = [];
+  let pos = resamplePos;
+  while (pos < f32.length - 1) {
+    const i = Math.floor(pos), frac = pos - i;
+    const v = f32[i] * (1 - frac) + f32[i + 1] * frac;
+    out.push(Math.max(-1, Math.min(1, v)) * 32767);
+    pos += ratio;
+  }
+  resamplePos = pos - f32.length;
+  const chunk = Int16Array.from(out);
+  pcmChunks.push(chunk); pcmSamples += chunk.length;
+  // a dead microphone delivers exact zeros: notice it within ~3 seconds
+  if (peak === 0) { zeroRunSamples += chunk.length; } else { zeroRunSamples = 0; }
+  if (zeroRunSamples > 3 * OUT_RATE && !reconnecting && !finished) { zeroRunSamples = 0; log("mic-silent"); reconnectMic("no sound from the microphone"); }
+}
+
+async function openMic(id) {
+  await ensureContext();
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  if (source) { try { source.disconnect(); } catch (e) {} }
+  // default voice processing ON: it is the mode iPhones use for headset calls (version 1 turned it off)
+  const audio = id ? { deviceId: { exact: id } } : true;
   stream = await navigator.mediaDevices.getUserMedia({ audio });
   const track = stream.getAudioTracks()[0];
+  deviceId = (track.getSettings && track.getSettings().deviceId) || id || null;
+  track.onended = () => { log("mic-ended"); reconnectMic("the microphone switched off"); };
+  track.onmute = () => log("mic-muted");
+  track.onunmute = () => log("mic-unmuted");
+  source = ctx.createMediaStreamSource(stream);
+  source.connect(capture); source.connect(analyser);
   $("micName").textContent = track.label || "unknown";
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") await audioCtx.resume();
-  const src = audioCtx.createMediaStreamSource(stream);
-  analyser = audioCtx.createAnalyser(); analyser.fftSize = 1024;
-  src.connect(analyser);
   return track;
 }
+
+async function reconnectMic(why) {
+  if (reconnecting || finished) return;
+  reconnecting = true;
+  setStatus("Microphone lost (" + why + "). Reconnecting…", true);
+  for (let attempt = 1; attempt <= 5 && !finished; attempt++) {
+    try {
+      await ensureContext();
+      const t = await openMic(deviceId);
+      log("mic-reconnected", { detail: (t.label || "") + " attempt " + attempt });
+      setStatus("Microphone back: " + (t.label || ""), false);
+      reconnecting = false; return;
+    } catch (e) {
+      log("mic-reconnect-failed", { detail: String(e) });
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  }
+  reconnecting = false;
+  setStatus("Microphone lost. Tap here to try again", true);
+}
+$("status").onclick = () => { if ($("status").classList.contains("bad")) { ensureContext(); reconnectMic("tapped"); } };
+document.addEventListener("touchstart", () => { if (ctx && ctx.state !== "running") ensureContext().then(() => { if (ctx.state === "running") setStatus("Recording again", false); }); }, { passive: true });
+
 async function listMics(selectedLabel) {
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput");
   const sel = $("micSelect"); sel.innerHTML = "";
-  devs.forEach(d => {
-    const o = document.createElement("option");
-    o.value = d.deviceId; o.textContent = d.label || "Microphone";
-    if (d.label === selectedLabel) o.selected = true;
-    sel.appendChild(o);
-  });
+  devs.forEach(d => { const o = document.createElement("option"); o.value = d.deviceId; o.textContent = d.label || "Microphone"; if (d.label === selectedLabel) o.selected = true; sel.appendChild(o); });
   return devs;
 }
 function runMeter() {
-  if (!analyser) return;
   const buf = new Float32Array(analyser.fftSize);
   const tick = () => {
-    if (!analyser) return;
     analyser.getFloatTimeDomainData(buf);
     let s = 0; for (const v of buf) s += v * v;
-    const db = 10 * Math.log10(s / buf.length + 1e-10);
-    const pct = Math.max(0, Math.min(100, (db + 70) * 2));
-    for (const id of ["meter1", "meter2"]) { const el = $(id); if (el) el.style.width = pct + "%"; }
+    const pct = Math.max(0, Math.min(100, (10 * Math.log10(s / buf.length + 1e-10) + 70) * 2));
+    for (const id of ["meter1", "meter2"]) $(id).style.width = pct + "%";
+    if (recording && !finished) $("clock").textContent = fmt(beltAt === null ? recT() : recT() - beltAt);
     requestAnimationFrame(tick);
   };
   tick();
@@ -253,157 +321,151 @@ $("btnMic").onclick = async () => {
   try {
     const track = await openMic();
     const devs = await listMics(track.label);
-    const shokz = devs.find(d => /shokz|openrun|aftershokz|bluetooth|opencomm|openfit/i.test(d.label));
+    const shokz = devs.find(d => /shokz|openrun|opencomm|openfit|bluetooth/i.test(d.label));
     if (shokz && shokz.label !== track.label) { const t2 = await openMic(shokz.deviceId); await listMics(t2.label); }
-    $("micBox").classList.remove("hidden");
-    $("btnStart").disabled = false;
-    $("btnMic").textContent = "Microphone ready";
-    runMeter();
-    say("Microphone check.");
+    $("micBox").classList.remove("hidden"); $("btnStart").disabled = false; $("btnMic").textContent = "Microphone ready";
+    runMeter(); say("Microphone check.");
   } catch (e) {
-    alertBox("The microphone didn't open: " + e.message + ". Allow microphone access for this page and try again.");
+    const p = document.createElement("p"); p.style.color = "var(--stop)";
+    p.textContent = "The microphone didn't open: " + e.message + ". Allow microphone access for this page and try again.";
+    $("setup").prepend(p);
   }
 };
-$("micSelect").onchange = async e => { const t = await openMic(e.target.value); await listMics(t.label); runMeter(); };
-
-function alertBox(msg) {
-  const p = document.createElement("p"); p.style.color = "var(--stop)"; p.textContent = msg;
-  $("setup").prepend(p);
-}
+$("micSelect").onchange = async e => { const t = await openMic(e.target.value); await listMics(t.label); };
 
 // ---------- screen awake ----------
-async function keepAwake() {
-  try { if ("wakeLock" in navigator) { wakeLock = await navigator.wakeLock.request("screen"); } } catch (e) { log("wakelock-failed", { detail: String(e) }); }
-}
+async function keepAwake() { try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { log("wakelock-failed", { detail: String(e) }); } }
 document.addEventListener("visibilitychange", () => {
-  if (!recStartMs || finished) return;
-  log(document.hidden ? "page-hidden" : "page-visible", {});
-  if (!document.hidden) keepAwake();
+  if (!recording || finished) return;
+  log(document.hidden ? "page-hidden" : "page-visible");
+  if (!document.hidden) { keepAwake(); ensureContext(); }
 });
 
 // ---------- running the test ----------
 $("btnStart").onclick = async () => {
+  await ensureContext();
   const practice = $("practice").checked;
   plan = practice ? PRACTICE : SESSION;
   $("modeTag").textContent = practice ? "Practice" : "Session 2";
-  mimeType = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
-  recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-  recorder.onerror = e => log("recorder-error", { detail: String(e.error || e) });
-  recorder.start(1000);
-  recStartMs = performance.now();
+  recording = true;
   const track = stream.getAudioTracks()[0];
-  log("recording-started", { detail: JSON.stringify({ mic: track.label, settings: track.getSettings ? track.getSettings() : {}, mimeType: recorder.mimeType, practice, ua: navigator.userAgent }) });
+  log("recording-started", { detail: JSON.stringify({ version: VERSION, mic: track.label, settings: track.getSettings ? track.getSettings() : {}, contextRate: ctx.sampleRate, worklet: !!ctx.audioWorklet, practice, ua: navigator.userAgent }) });
   await keepAwake();
   $("setup").classList.add("hidden"); $("run").classList.remove("hidden");
-  meterEl = $("meter2");
-  startRest();
-};
-
-function showReading(label) {
-  currentLabel = label;
-  $("say").textContent = `Say: "${label}"`;
-  $("readCard").classList.remove("hidden");
-  $("answerCard").classList.remove("hidden");
-}
-function hideReading() { $("readCard").classList.add("hidden"); }
-
-function startRest() {
-  $("now").textContent = "Rest reading";
-  $("next").textContent = "Standing still on the belt";
-  showReading("Rest");
+  setStatus("Recording through " + (track.label || "the microphone"), false);
+  openReading("Rest");
+  $("now").textContent = "Rest reading"; $("next").textContent = "Standing still on the belt";
   $("btnBelt").classList.remove("hidden");
   chime(); say("Stand still. Say rest, then read the paragraph.");
-  log("read-prompt", { label: "Rest" });
-  timer = setInterval(() => { $("clock").textContent = fmt((performance.now() - recStartMs) / 1000); }, 250);
+  timer = setInterval(tick, 200);
+};
+
+function openReading(label) {
+  currentLabel = label;
+  if (!readingLabels.includes(label)) readingLabels.push(label);
+  $("say").textContent = `Say: "${label}"`;
+  $("ansLabel").textContent = label;
+  $("readCard").classList.remove("hidden");
+  document.querySelectorAll(".answers button").forEach(b => { b.disabled = false; b.classList.remove("picked"); });
+  $("saved").textContent = "";
+  log("read-prompt", { label });
 }
 
 $("btnBelt").onclick = () => {
-  if (!recorder || !plan) return;
+  if (!recording) return;
   $("btnBelt").classList.add("hidden");
-  clearInterval(timer);
-  beltStartMs = performance.now();
-  log("belt-start", {});
-  hideReading();
-  nextIdx = 0;
-  timer = setInterval(tick, 200);
-  tick();
+  beltAt = recT(); nextIdx = 0;
+  $("readCard").classList.add("hidden");
+  log("belt-start");
 };
 
 function tick() {
-  const t = (performance.now() - beltStartMs) / 1000;
-  $("clock").textContent = fmt(t);
+  if (beltAt === null || finished) return;
+  const t = recT() - beltAt;
   while (nextIdx < plan.length && plan[nextIdx].at <= t) { fire(plan[nextIdx]); nextIdx++; }
   const nxt = plan.slice(nextIdx).find(p => p.kind !== "finish");
   $("next").textContent = nxt ? (nxt.kind === "read" ? `Read at ${fmt(nxt.at)}` : `Next: ${nxt.text} at ${fmt(nxt.at)}`) : "";
-  if (lastReadAt && t - lastReadAt > 45) { hideReading(); lastReadAt = 0; }
+  if (lastReadAt !== null && t - lastReadAt > 45) { $("readCard").classList.add("hidden"); lastReadAt = null; }
 }
-let lastReadAt = 0;
 function fire(p) {
-  if (p.kind === "change") {
-    $("now").textContent = p.text; chime(); say(p.speak); log("change", { text: p.text });
-  } else if (p.kind === "read") {
-    showReading(p.label); lastReadAt = p.at; chime(); say(p.label + ". Read now."); log("read-prompt", { label: p.label });
-  } else if (p.kind === "finish") {
-    finish("The plan ran out. Well done.");
-  }
+  if (p.kind === "change") { $("now").textContent = p.text; chime(); say(p.speak); log("change", { text: p.text }); }
+  else if (p.kind === "read") { openReading(p.label); lastReadAt = p.at; chime(); say(p.label + ". Read now."); }
+  else if (p.kind === "finish") { finish("The plan ran out. Well done."); }
 }
 
+// one answer per reading; a second tap changes it; the latest answer counts
 document.querySelectorAll(".answers button").forEach(b => b.onclick = () => {
+  if (!recording || finished) return;
   const a = b.dataset.a;
-  answers.push({ label: currentLabel, answer: a });
-  log("answer-tapped", { label: currentLabel, answer: a });
-  b.textContent = "✓ " + b.textContent.replace(/^✓ /, "");
-  setTimeout(() => { b.textContent = b.textContent.replace(/^✓ /, ""); }, 1500);
-  const last2 = answers.slice(-2).map(x => x.answer);
-  if (a === "no" || (last2.length === 2 && last2.every(x => x === "not sure") && answers.slice(-2)[0].label !== answers.slice(-2)[1].label)) {
-    finish("That's the test done: stop climbing. Start your 4x4 whenever you're ready.");
-  }
+  const changed = answers[currentLabel] && answers[currentLabel] !== a;
+  answers[currentLabel] = a;
+  document.querySelectorAll(".answers button").forEach(x => x.classList.toggle("picked", x === b));
+  $("saved").textContent = `✓ Saved: ${currentLabel}: ${b.textContent}`;
+  if (navigator.vibrate) navigator.vibrate(40);
+  log(changed ? "answer-changed" : "answer-tapped", { label: currentLabel, answer: a });
+  checkStopRule();
 });
+
+function checkStopRule() {
+  const seq = readingLabels.filter(l => answers[l]).map(l => answers[l]);
+  const last = seq[seq.length - 1], prev = seq[seq.length - 2];
+  if (last === "no" || (last === "not sure" && prev === "not sure")) {
+    $("endMsg").textContent = last === "no" ? "You said no: that's the test done. Stop climbing." : "Two \"not sure\" in a row: that's the test done. Stop climbing.";
+    $("endCard").classList.remove("hidden");
+    say("That's the test done. Stop climbing, then tap end.");
+    log("stop-rule-met");
+  }
+}
+$("btnEndNow").onclick = () => finish("That's the test done. Start your 4x4 whenever you're ready.");
+$("btnKeepGoing").onclick = () => { $("endCard").classList.add("hidden"); log("keep-going"); };
 
 let endArmed = false;
 $("btnEnd").onclick = () => {
-  if (!endArmed) { endArmed = true; $("btnEnd").textContent = "Tap again to end"; $("btnEnd").classList.add("stop"); setTimeout(() => { endArmed = false; $("btnEnd").textContent = "End the test"; $("btnEnd").classList.remove("stop"); }, 3000); return; }
+  if (!endArmed) { endArmed = true; $("btnEnd").textContent = "Tap again to end"; $("btnEnd").classList.add("stop");
+    setTimeout(() => { endArmed = false; $("btnEnd").textContent = "End the test"; $("btnEnd").classList.remove("stop"); }, 3000); return; }
   finish("Test ended.");
 };
 
 function finish(msg) {
   if (finished) return;
-  finished = true;
-  clearInterval(timer);
+  finished = true; clearInterval(timer);
   log("finish", { detail: msg });
+  recording = false;
   say(msg.replace("4x4", "four by four"));
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  if (wakeLock) wakeLock.release().catch(() => {});
   $("doneMsg").textContent = msg;
-  const dur = (performance.now() - recStartMs) / 1000;
-  $("summary").textContent = `Recorded ${fmt(dur)} · ${events.filter(e => e.type === "read-prompt").length} readings prompted · answers tapped: ${answers.map(a => a.label + " " + a.answer).join(", ") || "none"}`;
-  if (recorder && recorder.state !== "inactive") { recorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); }; recorder.stop(); }
-  if (wakeLock) { wakeLock.release().catch(() => {}); }
+  const got = readingLabels.map(l => `${l}: ${answers[l] || "no answer"}`).join(", ");
+  $("summary").textContent = `Recorded ${fmt(recT())} · ${events.filter(e => e.type === "read-prompt").length} readings · ${got}` + (events.some(e => /mic-(silent|ended)/.test(e.type)) ? " · the microphone dropped out at least once (see log)" : "");
   $("run").classList.add("hidden"); $("done").classList.remove("hidden");
 }
 
+function wavBlob() {
+  const bytes = pcmSamples * 2, buf = new ArrayBuffer(44), v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + bytes, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, OUT_RATE, true); v.setUint32(28, OUT_RATE * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, bytes, true);
+  return new Blob([buf, ...pcmChunks], { type: "audio/wav" });
+}
 function files() {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
-  const ext = (recorder && recorder.mimeType || "").includes("mp4") ? "m4a" : "webm";
-  const audio = new File(chunks, `talk-test-page-${stamp}.${ext}`, { type: (recorder && recorder.mimeType) || "audio/mp4" });
-  const logFile = new File([JSON.stringify({ events, answers }, null, 2)], `talk-test-page-${stamp}-log.json`, { type: "application/json" });
-  return [audio, logFile];
+  return [new File([wavBlob()], `talk-test-page-${stamp}.wav`, { type: "audio/wav" }),
+          new File([JSON.stringify({ version: VERSION, events, answers, readings: readingLabels }, null, 2)], `talk-test-page-${stamp}-log.json`, { type: "application/json" })];
 }
 $("btnSave").onclick = async () => {
   const fs = files();
-  try {
-    if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: "Talk test" }); log("shared", {}); return; }
-  } catch (e) { if (e.name === "AbortError") return; log("share-failed", { detail: String(e) }); }
+  try { if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs }); log("shared"); return; } }
+  catch (e) { if (e.name === "AbortError") return; log("share-failed", { detail: String(e) }); }
   $("fallback").classList.remove("hidden");
-  $("dlAudio").href = URL.createObjectURL(fs[0]); $("dlAudio").download = fs[0].name; $("dlAudio").textContent = fs[0].name + ` (${Math.round(fs[0].size / 1024)} KB)`;
+  $("dlAudio").href = URL.createObjectURL(fs[0]); $("dlAudio").download = fs[0].name; $("dlAudio").textContent = `${fs[0].name} (${Math.round(fs[0].size / 1024)} KB)`;
   $("dlLog").href = URL.createObjectURL(fs[1]); $("dlLog").download = fs[1].name; $("dlLog").textContent = fs[1].name;
 };
-
-window.addEventListener("beforeunload", e => { if (recStartMs && !finished) { e.preventDefault(); e.returnValue = ""; } });
-
+window.addEventListener("beforeunload", e => { if (recording && !finished) { e.preventDefault(); e.returnValue = ""; } });
 function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
-// Test hook (used only by Claude's automated check): ?selftest
-window.__talktest = { events, answers, files, get chunks() { return chunks.length; }, get finished() { return finished; } };
+// used only by Claude's automated check
+window.__talktest = { events, answers, files, SESSION, get seconds() { return recT(); }, get finished() { return finished; }, killMic() { stream.getAudioTracks()[0].stop(); stream.getAudioTracks()[0].onended && stream.getAudioTracks()[0].onended(); } };
 </script>
 </body>
 </html>
