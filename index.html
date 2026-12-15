@@ -85,7 +85,7 @@
     <label class="toggle"><input type="checkbox" id="practice"> Practice run (about 2 minutes, to try it at home)</label>
     <button id="btnStart" disabled>Start</button>
     <p class="small">Nothing leaves your phone. This page has no server. Your recording is only kept when you tap Save at the end.</p>
-    <p class="small">Version 3 · 14 Dec 2026 · works best in Safari</p>
+    <p class="small">Version 4 · 15 Dec 2026 · works best in Safari</p>
   </div>
 </section>
 
@@ -150,7 +150,7 @@
 
 <script>
 "use strict";
-const VERSION = "3";
+const VERSION = "4";
 // ---------- the plans (seconds from the moment you start the treadmill) ----------
 const PRACTICE = [
   { at: 0,   kind: "change", text: "Walk slowly, any incline", speak: "Practice. Walk slowly." },
@@ -232,7 +232,11 @@ registerProcessor('cap', Cap);`;
 async function ensureContext() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    ctx.onstatechange = () => { log("audio-state", { detail: ctx.state }); if (ctx.state !== "running" && recording) setStatus("Sound paused: tap the screen to carry on recording", true); };
+    ctx.onstatechange = () => {
+      log("audio-state", { detail: ctx.state });
+      if (ctx.state !== "running" && recording) { setStatus("Sound paused: tap the screen to carry on recording", true); wasInterrupted = true; ctx.resume().catch(() => {}); }
+      if (ctx.state === "running" && recording && wasInterrupted) { wasInterrupted = false; setTimeout(() => { if (recording && !finished) reconnectMic("after the sound was paused"); }, 800); }
+    };
     sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
     analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
     if (ctx.audioWorklet) {
@@ -270,7 +274,7 @@ function onSamples(f32) {
   const db = 10 * Math.log10(ss / f32.length + 1e-12);
   levels.push({ t: recT(), db });
   // complete silence for 4+ seconds is logged (it can be the phone muting quiet moments, or a fault)
-  if (db < -95) { if (deadSince === null) deadSince = recT(); if (!deadLogged && recT() - deadSince > 4) { deadLogged = true; log("mic-dead-stretch", { detail: "from " + deadSince.toFixed(1) + " s" }); } }
+  if (db < -95) { if (deadSince === null) deadSince = recT(); if (!deadLogged && recT() - deadSince > 4) { deadLogged = true; log("mic-dead-stretch", { detail: "from " + deadSince.toFixed(1) + " s" }); if (!finished) reconnectMic("no sound for 4 seconds"); } }
   else { if (deadLogged) log("mic-sound-back"); deadSince = null; deadLogged = false; }
 }
 
@@ -284,7 +288,7 @@ async function openMic(id) {
   const track = stream.getAudioTracks()[0];
   deviceId = (track.getSettings && track.getSettings().deviceId) || id || null;
   track.onended = () => { log("mic-ended"); reconnectMic("the microphone switched off"); };
-  track.onmute = () => log("mic-muted");
+  track.onmute = () => { log("mic-muted"); setTimeout(() => { if (recording && !finished && track.muted) reconnectMic("the phone muted the microphone"); }, 1500); };
   track.onunmute = () => log("mic-unmuted");
   source = ctx.createMediaStreamSource(stream);
   source.connect(capture); source.connect(analyser);
@@ -292,8 +296,12 @@ async function openMic(id) {
   return track;
 }
 
+let wasInterrupted = false, lastReconnectAt = -999;
 async function reconnectMic(why) {
   if (reconnecting || finished) return;
+  if (recT() - lastReconnectAt < 10) return;
+  lastReconnectAt = recT();
+  log("mic-reconnecting", { detail: why });
   reconnecting = true;
   setStatus("Microphone lost (" + why + "). Reconnecting…", true);
   for (let attempt = 1; attempt <= 5 && !finished; attempt++) {
@@ -524,7 +532,7 @@ window.addEventListener("beforeunload", e => { if (recording && !finished) { e.p
 function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
 // used only by Claude's automated check
-window.__talktest = { events, answers, files, SESSION, get seconds() { return recT(); }, get finished() { return finished; }, killMic() { stream.getAudioTracks()[0].stop(); stream.getAudioTracks()[0].onended && stream.getAudioTracks()[0].onended(); } };
+window.__talktest = { events, answers, files, SESSION, get seconds() { return recT(); }, get finished() { return finished; }, killMic() { stream.getAudioTracks()[0].stop(); stream.getAudioTracks()[0].onended && stream.getAudioTracks()[0].onended(); }, silence() { source.disconnect(); } };
 </script>
 </body>
 </html>
